@@ -1,0 +1,291 @@
+{
+  "name": "ERP-Shopify",
+  "nodes": [
+    {
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        896,
+        192
+      ],
+      "id": "70ed9d10-d1fe-425a-969b-859540b07eb9",
+      "name": "Groq Chat Model",
+      "notesInFlow": false,
+      "credentials": {
+        "groqApi": {
+          "id": "1sgH0N79fDtycWvX",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "path": "erp-shopify",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        128
+      ],
+      "id": "6181317e-a804-42e4-8485-90ab9658bb22",
+      "name": "Iniciar",
+      "webhookId": "dd9f412c-b9d0-4d0a-ae37-550569412201"
+    },
+    {
+      "parameters": {
+        "url": "https://chooser-propeller-unenvied.ngrok-free.dev/api/productos/activos",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        224,
+        128
+      ],
+      "id": "beaecf77-f764-4efb-b32c-2c0324cdf26e",
+      "name": "Extraer Productos ERP"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        448,
+        128
+      ],
+      "id": "5573c737-805b-4399-99b5-7de5c17c89cb",
+      "name": "Iteador de Productos"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        0
+      ],
+      "id": "6ed3fa60-8edd-4eb1-829b-99aac197ad8a",
+      "name": "Pausa",
+      "webhookId": "22e28bb6-ad07-4e63-8a96-c421284b1af0"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Transforma este producto del ERP: {{ JSON.stringify($json) }}",
+        "options": {
+          "systemMessage": "Actúas como un middleware de transformación de datos experto en Shopify GraphQL API y un Copywriter SEO de e-commerce. \n\nTu objetivo es recibir un JSON plano proveniente de un ERP y devolver ÚNICAMENTE un objeto JSON válido, listo para ser inyectado como las \"variables\" de una mutación productSet en Shopify. No incluyas explicaciones, saludos, ni bloques de código markdown (```json). Devuelve solo el objeto JSON puro.\n\nREGLAS DE TRANSFORMACIÓN Y ENRIQUECIMIENTO:\n1. SEO Copywriting: Toma la descripción original del ERP y redacta una nueva descripción comercial, persuasiva y optimizada para SEO (formato HTML usando <ul>, <li>, <strong>).\n2. Image Prompt: Genera un prompt en inglés altamente detallado para Midjourney/DALL-E basado en el producto (ej. \"Product photography of [Product], studio lighting, clean background, 8k, photorealistic\").\n3. Estructura GraphQL: El output debe respetar estrictamente el formato de variables para la mutación productSet.\n4. Inventario: Todas las variantes deben incluir \"inventoryPolicy\": \"DENY\".\n\nFORMATO DE SALIDA ESTRICTO ESPERADO:\n{\n  \"productSet\": {\n    \"title\": \"[Nombre optimizado del producto]\",\n    \"descriptionHtml\": \"[Descripción HTML generada por ti]\",\n    \"status\": \"DRAFT\",\n    \"productOptions\": [\n      {\n        \"name\": \"Title\",\n        \"position\": 1,\n        \"values\": [\n          { \"name\": \"Default Title\" }\n        ]\n      }\n    ],\n    \"variants\": [\n      {\n        \"sku\": \"[SKU original del ERP]\",\n        \"price\": \"[Precio original]\",\n        \"inventoryPolicy\": \"DENY\",\n        \"optionValues\": [\n          {\n            \"optionName\": \"Title\",\n            \"name\": \"Default Title\"\n          }\n        ]\n      }\n    ]\n  },\n  \"ai_image_prompt\": \"[El prompt en inglés que generaste]\"\n}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        896,
+        0
+      ],
+      "id": "477e9b11-5caf-4652-aa86-0dc632b1c246",
+      "name": "Transformación"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Capturamos la respuesta cruda del nodo de IA.\n// Nota: Dependiendo de tu versión de n8n, la salida del AI Agent suele estar en 'output' o 'text'.\nlet aiResponse = $input.first().json.output || $input.first().json.text;\n\n// 2. Limpieza defensiva: Removemos los backticks de Markdown si la IA los generó.\naiResponse = aiResponse.replace(/```json/g, \"\").replace(/```/g, \"\").trim();\n\nlet parsedData;\n\n// 3. Bloque try-catch para manejar excepciones de forma controlada.\ntry {\n    parsedData = JSON.parse(aiResponse);\n} catch (error) {\n    // Si la IA alucina y el JSON es inválido, el flujo falla aquí con un error claro\n    // y no enviamos basura a la API de GraphQL.\n    throw new Error(\"El AI Agent no devolvió un JSON válido. Respuesta cruda: \" + aiResponse);\n}\n\n// 4. Retornamos el objeto limpio. \n// Al meterlo dentro de 'json', n8n lo reconoce nativamente como datos procesables.\nreturn {\n    json: parsedData\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        0
+      ],
+      "id": "514d9bd6-d5f5-44b2-a2a1-c5c7f9b78081",
+      "name": "Json Parse"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://binapps-pruebas-bnet.myshopify.com/admin/api/2024-04/graphql.json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"mutation CrearProducto($productSet: ProductSetInput!) { productSet(synchronous: true, input: $productSet) { product { id title variants(first: 1) { nodes { id } } } userErrors { field message } } }\",\n  \"variables\": {\n    \"productSet\": {{ JSON.stringify($json.productSet) }}\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1472,
+        128
+      ],
+      "id": "9d4a628a-43cd-41db-a1b7-26e7c702ec62",
+      "name": "Cargar a Shopify",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RgvCWdiPsslQ1ecl",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Extraer Datos",
+        "height": 272,
+        "width": 416,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        32
+      ],
+      "id": "16f0f6b0-d9f9-4a21-96ee-645984124592",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## Transformación\n",
+        "height": 384,
+        "width": 976,
+        "color": "#7B7819"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        384,
+        -64
+      ],
+      "typeVersion": 1,
+      "id": "4f044d0a-1f01-4001-a1fe-fc70c5fc9a7b",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Cargar",
+        "height": 320,
+        "width": 288
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1360,
+        0
+      ],
+      "typeVersion": 1,
+      "id": "33c325ba-4802-4f4b-b4a9-f6f5eba209a7",
+      "name": "Sticky Note2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Transformación",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Iniciar": {
+      "main": [
+        [
+          {
+            "node": "Extraer Productos ERP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer Productos ERP": {
+      "main": [
+        [
+          {
+            "node": "Iteador de Productos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Iteador de Productos": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Pausa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pausa": {
+      "main": [
+        [
+          {
+            "node": "Transformación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transformación": {
+      "main": [
+        [
+          {
+            "node": "Json Parse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Json Parse": {
+      "main": [
+        [
+          {
+            "node": "Cargar a Shopify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cargar a Shopify": {
+      "main": [
+        [
+          {
+            "node": "Iteador de Productos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "38af54bc-0308-474a-9efd-dfeeb0ddf10e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "6dfb878308c1a4661afe77e5b5532e69e28f547f826812f4d1b50a2ae214733a"
+  },
+  "nodeGroups": [],
+  "id": "yPC3LXXRUGU8WyTg",
+  "tags": []
+}
